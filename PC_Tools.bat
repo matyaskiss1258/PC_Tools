@@ -64,6 +64,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
 ::  HLAVNI ROZCESTNIK (VYKRESLOVANY BEZPECNE PRES POWERSHELL)
 :: ========================================================
 :main_menu
+color 07
 cls
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
     "$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue;" ^
@@ -83,7 +84,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
     "$now = Get-Date -Format 'dd.MM.yyyy HH:mm:ss'; $osArch = if ($os -and $os.OSArchitecture) { $os.OSArchitecture } else { 'N/A' }; $osBuild = if ($os -and $os.BuildNumber) { $os.BuildNumber } else { 'N/A' }; $pct = [char]37;" ^
     "Write-Host '';" ^
     "Write-Host '  ██████╗  ██████╗    ████████╗ ██████╗  ██████╗ ██╗     ███████╗' -ForegroundColor Cyan -NoNewline; Write-Host '   ╔══════════════════════════════════════════════════╗' -ForegroundColor DarkCyan;" ^
-    "Write-Host '  ██╔══██╗██╔════╝    ╚══██╔══╝██╔═══██╗██╔═══██╗██║     ██╔════╝' -ForegroundColor Cyan -NoNewline; Write-Host '   ║ ' -ForegroundColor DarkCyan -NoNewline; Write-Host 'TITAN QUANTUM MAINFRAME // PC TOOLS SUITE v8.3' -ForegroundColor Yellow -NoNewline; Write-Host '   ║' -ForegroundColor DarkCyan;" ^
+    "Write-Host '  ██╔══██╗██╔════╝    ╚══██╔══╝██╔═══██╗██╔═══██╗██║     ██╔════╝' -ForegroundColor Cyan -NoNewline; Write-Host '   ║ ' -ForegroundColor DarkCyan -NoNewline; Write-Host 'TITAN QUANTUM MAINFRAME // PC TOOLS SUITE v8.4' -ForegroundColor Yellow -NoNewline; Write-Host '   ║' -ForegroundColor DarkCyan;" ^
     "Write-Host '  ██████╔╝██║            ██║   ██║   ██║██║   ██║██║     ███████╗' -ForegroundColor Cyan -NoNewline; Write-Host '   ╠══════════════════════════════════════════════════╣' -ForegroundColor DarkCyan;" ^
     "Write-Host '  ██╔═══╝ ██║            ██║   ██║   ██║██║   ██║██║     ╚════██║' -ForegroundColor Cyan -NoNewline; Write-Host ('   ║ STANICE: ' + $env:COMPUTERNAME.PadRight(15) + 'ARCH: ' + $osArch.PadRight(19) + '║') -ForegroundColor White;" ^
     "Write-Host '  ██║     ╚██████╗       ██║   ╚██████╔╝╚██████╔╝███████╗███████║' -ForegroundColor Cyan -NoNewline; Write-Host ('   ║ UPTIME:  ' + $upStr.PadRight(15) + 'BUILD: ' + $osBuild.PadRight(18) + '║') -ForegroundColor White;" ^
@@ -225,15 +226,19 @@ if errorlevel 2 goto soft_winget
 if errorlevel 1 goto soft_update
 
 :soft_apps
-start ms-settings:appsfeatures
+call :open_windows_tool "Nainstalovane aplikace" "Otevre nastaveni aplikaci ve Windows." "Odebrani aplikace v nastaveni muze odstranit jeji data; tato aplikace nic sama neodebira." "ms-settings:appsfeatures"
+if errorlevel 1 goto menu_software
 goto menu_software
 
 :soft_update
-start ms-settings:windowsupdate
+call :open_windows_tool "Windows Update" "Otevre nastaveni aktualizaci Windows." "Pouhe otevreni nic nemeni; stazeni a instalace se ridi volbami ve Windows." "ms-settings:windowsupdate"
+if errorlevel 1 goto menu_software
 goto menu_software
 
 :soft_winget
 cls
+call :open_windows_tool "Prehled aktualizaci aplikaci" "Winget zobrazi dostupne aktualizace; samotny prikaz nic neinstaluje." "Pouze prehled. Instalace se neprovede."
+if errorlevel 1 goto menu_software
 where winget >nul 2>&1
 if errorlevel 1 (
     echo Nastroj winget neni dostupny. Aktualizace aplikaci otevrite v Microsoft Store.
@@ -248,6 +253,8 @@ goto menu_software
 
 :soft_export
 cls
+call :open_windows_tool "Export nainstalovanych aplikaci" "Ulozi seznam programu s verzi a vydavatelem do textoveho souboru na plochu." "Vytvori report, ktery muze obsahovat informace o instalovanem software."
+if errorlevel 1 goto menu_software
 set "SOFTWARE_REPORT=%USERPROFILE%\Desktop\nainstalovane_aplikace.txt"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$paths=@('HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'); Get-ItemProperty $paths -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName} | Sort-Object DisplayName -Unique | Select-Object DisplayName,DisplayVersion,Publisher | Format-Table -AutoSize | Out-String -Width 240 | Set-Content -LiteralPath '%SOFTWARE_REPORT%' -Encoding UTF8"
 if errorlevel 1 (
@@ -261,6 +268,8 @@ goto menu_software
 
 :soft_activation
 cls
+call :open_windows_tool "Stav aktivace Windows" "Zobrazi informaci o aktivaci Windows." "Pouze cteni; stav aktivace se touto volbou nemeni."
+if errorlevel 1 goto menu_software
 cscript //nologo "%WINDIR%\System32\slmgr.vbs" /xpr
 pause
 goto menu_software
@@ -274,7 +283,8 @@ powershell -NoProfile -Command "$cr=[char]13; for($i=5; $i -gt 0; $i--){ $b=('�
 echo.
 set "auth_code="
 set /p auth_code=">> Pro spusteni rizikove operace zadejte potvrzovaci sekvenci [ASDF] (nebo Enter pro zruseni): "
-if /i "%auth_code%"=="ASDF" (
+powershell.exe -NoProfile -Command "if ($env:auth_code -ieq 'ASDF') { exit 0 } else { exit 1 }"
+if not errorlevel 1 (
     powershell -NoProfile -Command "Write-Host '  [OK] Potvrzovaci sekvence ASDF prijata. Pristup povolen!' -ForegroundColor Green"
     echo.
     exit /b 0
@@ -694,7 +704,8 @@ choice /c AN /m "Zobrazit ulozena Wi-Fi hesla? [A=Ano, N=Ne]: "
 if errorlevel 2 goto menu_net
 set "wifi_confirm="
 set /p wifi_confirm="Pro zobrazeni zadejte ZOBRAZIT: "
-if /i not "%wifi_confirm%"=="ZOBRAZIT" (
+powershell.exe -NoProfile -Command "if ($env:wifi_confirm -ieq 'ZOBRAZIT') { exit 0 } else { exit 1 }"
+if errorlevel 1 (
     echo Zobrazeni hesel bylo zruseno.
     pause
     goto menu_net
@@ -858,16 +869,47 @@ echo.
 choice /c ABCDEFGHIJXZ /n /m ">> Zvol konzoli: "
 if errorlevel 12 goto main_menu
 if errorlevel 11 goto konec
-if errorlevel 10 (start dxdiag.exe & goto menu_admin)
-if errorlevel 9 (start msconfig.exe & goto menu_admin)
-if errorlevel 8 (start perfmon.exe & goto menu_admin)
-if errorlevel 7 (start resmon.exe & goto menu_admin)
-if errorlevel 6 (start regedit.exe & goto menu_admin)
-if errorlevel 5 (start gpedit.msc & goto menu_admin)
-if errorlevel 4 (start services.msc & goto menu_admin)
-if errorlevel 3 (start eventvwr.msc & goto menu_admin)
-if errorlevel 2 (start diskmgmt.msc & goto menu_admin)
-if errorlevel 1 (start devmgmt.msc & goto menu_admin)
+if errorlevel 10 goto admin_dxdiag
+if errorlevel 9 goto admin_msconfig
+if errorlevel 8 goto admin_perfmon
+if errorlevel 7 goto admin_resmon
+if errorlevel 6 goto admin_regedit
+if errorlevel 5 goto admin_gpedit
+if errorlevel 4 goto admin_services
+if errorlevel 3 goto admin_eventviewer
+if errorlevel 2 goto admin_diskmgmt
+if errorlevel 1 goto admin_devmgmt
+
+:admin_devmgmt
+call :open_windows_tool "Spravce zarizeni" "Zobrazi hardware a ovladace pocitace." "Zobrazeni nic nemeni. Aktualizace nebo odebrani zarizeni meni ovladace; Windows muze vyzadovat UAC." "devmgmt.msc"
+goto menu_admin
+:admin_diskmgmt
+call :open_windows_tool "Sprava disku" "Zobrazi svazky a oddily disku." "Pouhe otevreni nic nemeni. Zmena oddilu nebo formatovani muze zpusobit ztratu dat a vyzaduje UAC." "diskmgmt.msc"
+goto menu_admin
+:admin_eventviewer
+call :open_windows_tool "Prohlizec udalosti" "Zobrazi systemove a aplikacni protokoly Windows." "Pouhe prohlizeni je bez zmen; mazani protokolu muze byt nevratne a muze vyzadovat UAC." "eventvwr.msc"
+goto menu_admin
+:admin_services
+call :open_windows_tool "Sprava sluzeb" "Zobrazi stav a konfiguraci sluzeb Windows." "Pouhe otevreni nic nemeni. Zmena nebo zastaveni sluzby ovlivni system a muze vyzadovat UAC." "services.msc"
+goto menu_admin
+:admin_gpedit
+call :open_windows_tool "Mistni zasady skupiny" "Otevre editor mistnich zasad, pokud je dostupny ve vasem vydani Windows." "Zmena zasad ovlivni chovani Windows nebo aplikaci a muze vyzadovat UAC." "gpedit.msc"
+goto menu_admin
+:admin_regedit
+call :open_windows_tool "Editor registru" "Otevre registr Windows pro rucni spravu nastaveni." "Zmeny registru mohou byt trvale a poskodit konfiguraci Windows; upravujte jen overene hodnoty. UAC muze byt vyzadovano." "regedit.exe"
+goto menu_admin
+:admin_resmon
+call :open_windows_tool "Sledovani prostredku" "Zobrazi detailni vytizeni CPU, pameti, disku a site." "Pouze diagnostika; zadne zmeny systemu." "resmon.exe"
+goto menu_admin
+:admin_perfmon
+call :open_windows_tool "Sledovani vykonu" "Otevre grafy vykonu a konfiguraci sberu dat." "Zobrazeni grafu nic nemeni. Zmeny sberu dat upravi diagnostickou konfiguraci." "perfmon.exe"
+goto menu_admin
+:admin_msconfig
+call :open_windows_tool "Konfigurace systemu" "Otevre nastaveni spousteni a sluzeb Windows." "Zmeny spousteni mohou ovlivnit dalsi start Windows a vyzadovat restart; UAC muze byt vyzadovano." "msconfig.exe"
+goto menu_admin
+:admin_dxdiag
+call :open_windows_tool "Diagnostika DirectX" "Zobrazi informace o DirectX, grafice a zvuku." "Pouze diagnostika; zadne zmeny systemu." "dxdiag.exe"
+goto menu_admin
 
 :: ========================================================
 ::  MODUL 05: BEZPECNOSTNI CENTRUM, AUDIT A DEFENDER
@@ -903,7 +945,7 @@ if errorlevel 8 goto sec_admins
 if errorlevel 7 goto sec_users
 if errorlevel 6 goto sec_fw_reset
 if errorlevel 5 goto sec_fw_state
-if errorlevel 4 (start windowsdefender: & goto menu_sec)
+if errorlevel 4 goto sec_def_center
 if errorlevel 3 goto sec_def_upd
 if errorlevel 2 goto sec_def_scan
 if errorlevel 1 goto sec_def_stat
@@ -915,6 +957,10 @@ choice /c AN /m "Zobrazit stav Defenderu? [A=Ano, N=Ne]: "
 if errorlevel 2 goto menu_sec
 powershell -NoProfile -Command "Get-MpComputerStatus | Select-Object AMServiceEnabled, AntispywareEnabled, RealTimeProtectionEnabled, AntivirusSignatureAge | Format-List"
 pause & goto menu_sec
+
+:sec_def_center
+call :open_windows_tool "Centrum zabezpeceni Windows" "Otevre prehled zabezpeceni a stavu ochrany." "Pouhe otevreni nic nemeni. Zmeny ochrany se provadi az ve Windows a mohou vyzadovat UAC." "windowsdefender:"
+goto menu_sec
 
 :sec_def_scan
 cls
@@ -938,6 +984,8 @@ pause & goto menu_sec
 
 :sec_fw_state
 cls
+call :open_windows_tool "Stav firewallu" "Zobrazi stav vsech profilu Windows Firewallu." "Pouze cteni; konfiguraci firewallu tato volba nemeni."
+if errorlevel 1 goto menu_sec
 netsh advfirewall show allprofiles state
 pause & goto menu_sec
 
@@ -953,17 +1001,22 @@ pause & goto menu_sec
 
 :sec_users
 cls
+call :open_windows_tool "Uzivatelske ucty" "Vypise lokalni uzivatelske ucty." "Pouze cteni; zadne zmeny systemu."
+if errorlevel 1 goto menu_sec
 net user
 pause & goto menu_sec
 
 :sec_admins
 cls
+call :open_windows_tool "Clenove skupiny Administrators" "Vypise uzivatele s mistnim opravnenim spravce." "Pouze cteni; zadne zmeny systemu."
+if errorlevel 1 goto menu_sec
 net localgroup administrators
 pause & goto menu_sec
 
 :sec_ports
 cls
-echo   * Co funkce dela: Zobrazi vsechny naslouchajici porty a ID procesu (PID), kterym patri.
+call :open_windows_tool "Audit naslouchajicich portu" "Zobrazi lokalni TCP porty a vlastnicke PID." "Pouze diagnostika; zadne zmeny systemu."
+if errorlevel 1 goto menu_sec
 choice /c AN /m "Spustit audit portu? [A=Ano, N=Ne]: "
 if errorlevel 2 goto menu_sec
 powershell -NoProfile -Command "Get-NetTCPConnection -State Listen | Select-Object LocalAddress, LocalPort, OwningProcess | Format-Table -AutoSize"
@@ -979,6 +1032,8 @@ pause & goto menu_sec
 
 :sec_tpm
 cls
+call :open_windows_tool "Stav TPM" "Zobrazi dostupnost a pripravenost TPM." "Pouze cteni; konfiguraci TPM tato volba nemeni."
+if errorlevel 1 goto menu_sec
 powershell -NoProfile -Command "Get-Tpm | Select-Object TpmPresent, TpmReady, TpmEnabled"
 pause & goto menu_sec
 
@@ -1030,20 +1085,36 @@ if errorlevel 6 goto pwr_top
 if errorlevel 5 goto pwr_uefi
 if errorlevel 4 goto pwr_off
 if errorlevel 3 goto pwr_reb
-if errorlevel 2 (shutdown /l & goto menu_power)
-if errorlevel 1 (rundll32.exe user32.dll,LockWorkStation & goto menu_power)
+if errorlevel 2 goto pwr_logoff
+if errorlevel 1 goto pwr_lock
+
+:pwr_lock
+call :open_windows_tool "Zamknout obrazovku" "Uzamkne aktualni uzivatelskou relaci Windows." "Aplikace zustanou bezet; k navratu bude potreba prihlaseni."
+rundll32.exe user32.dll,LockWorkStation
+goto menu_power
+
+:pwr_logoff
+call :open_windows_tool "Odhlasit uzivatele" "Ukonci aktualni uzivatelskou relaci Windows." "Neulozena data mohou byt ztracena; ulozte praci pred odhlasenim."
+shutdown /l
+goto menu_power
 
 :pwr_reb
+echo [!] Windows se okamzite restartuje. Ulozte si otevrene soubory.
 choice /c AN /m "Opravdu okamzite restartovat PC? [A=Ano, N=Ne]: "
 if errorlevel 2 goto menu_power
 shutdown /r /t 0 & goto menu_power
 
 :pwr_off
+echo [!] Windows se okamzite vypne. Ulozte si otevrene soubory.
 choice /c AN /m "Opravdu okamzite vypnout PC? [A=Ano, N=Ne]: "
 if errorlevel 2 goto menu_power
 shutdown /s /t 0 & goto menu_power
 
 :pwr_uefi
+if not defined PC_TOOLS_ELEVATED_CHILD (
+    call :open_windows_tool "Restart do UEFI / BIOS" "Naplánuje restart pocitace do rozhrani UEFI, pokud to zarizeni podporuje." "Ukonci bezici relaci a restartuje pocitac; predem ulozte praci. Akce vyzaduje UAC."
+    if errorlevel 1 goto menu_power
+)
 if not defined PC_TOOLS_ELEVATED_CHILD choice /c AN /m "Restartovat primo do BIOS / UEFI? [A=Ano, N=Ne]: "
 if not defined PC_TOOLS_ELEVATED_CHILD if errorlevel 2 goto menu_power
 call :require_admin pwr_uefi
@@ -1052,11 +1123,17 @@ shutdown /r /fw /t 2 & goto menu_power
 
 :pwr_top
 cls
+call :open_windows_tool "Nejvyssi spotreba pameti" "Zobrazi deset procesu s nejvetsi aktualni spotrebou RAM." "Pouze diagnostika; zadne zmeny systemu."
+if errorlevel 1 goto menu_power
 powershell -NoProfile -Command "Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 10 ProcessName, Id, WorkingSet64 | Format-Table -AutoSize"
 pause & goto menu_power
 
 :pwr_ult
 cls
+if not defined PC_TOOLS_ELEVATED_CHILD (
+    call :open_windows_tool "Ultimate Performance" "Prida vestavene schema napajeni Spickovy vykon do seznamu planu." "Prida plan napajeni; nevybere ho automaticky. Vyzaduje spravce a UAC."
+    if errorlevel 1 goto menu_power
+)
 call :require_admin pwr_ult
 if errorlevel 1 goto menu_power
 powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61
@@ -1065,6 +1142,8 @@ pause & goto menu_power
 
 :pwr_timer
 cls
+call :open_windows_tool "Casovane vypnuti" "Naplanovane vypne pocitac po zadanych minutach." "Pred potvrzenim zkontrolujte cas; neulozena prace muze byt ztracena. Plan lze zrusit volbou I."
+if errorlevel 1 goto menu_power
 set "minuty="
 set /p minuty=">> Zadej pocet minut do vypnuti PC (1-5256000): "
 if not defined minuty goto pwr_timer_invalid
@@ -1079,6 +1158,8 @@ pause & goto pwr_timer
 
 :pwr_cancel
 cls
+call :open_windows_tool "Zrusit casovane vypnuti" "Zrusi planovane vypnuti, pokud nejake existuje." "Zabrani pouze naplanovanemu vypnuti; bez jineho planu se nic nemeni."
+if errorlevel 1 goto menu_power
 shutdown /a
 if errorlevel 1 (
     echo [!] Neni zadano zadne casovane vypnuti.
@@ -1111,13 +1192,35 @@ echo.
 choice /c ABCDEFGXZ /n /m ">> Zvol nastroj: "
 if errorlevel 9 goto main_menu
 if errorlevel 8 goto konec
-if errorlevel 7 (start ncpa.cpl & goto menu_hidden)
-if errorlevel 6 (start dccw.exe & goto menu_hidden)
-if errorlevel 5 (start mrt.exe & goto menu_hidden)
-if errorlevel 4 (start msinfo32.exe & goto menu_hidden)
-if errorlevel 3 (start sigverif.exe & goto menu_hidden)
-if errorlevel 2 (start mdsched.exe & goto menu_hidden)
-if errorlevel 1 (start psr.exe & goto menu_hidden)
+if errorlevel 7 goto hidden_ncpa
+if errorlevel 6 goto hidden_dccw
+if errorlevel 5 goto hidden_mrt
+if errorlevel 4 goto hidden_msinfo
+if errorlevel 3 goto hidden_sigverif
+if errorlevel 2 goto hidden_mdsched
+if errorlevel 1 goto hidden_psr
+
+:hidden_psr
+call :open_windows_tool "Zaznamnik kroku" "Umoznuje zachytit kroky pri reseni problemu, vcetne obrazovek." "Zaznam se uklada jako report a muze obsahovat osobni nebo citlive udaje; pred sdilenim ho zkontrolujte." "psr.exe"
+goto menu_hidden
+:hidden_mdsched
+call :open_windows_tool "Diagnostika pameti" "Naplanuje test RAM pri dalsim spusteni pocitace." "Test muze vyzadovat restart a docasne prerusi praci; ulozte otevrene soubory." "mdsched.exe"
+goto menu_hidden
+:hidden_sigverif
+call :open_windows_tool "Overeni podpisu ovladacu" "Proveri digitalni podpisy ovladacu Windows." "Pouze diagnostika; zadne zmeny systemu." "sigverif.exe"
+goto menu_hidden
+:hidden_msinfo
+call :open_windows_tool "Informace o systemu" "Zobrazi hardware, ovladace a konfiguraci Windows." "Pouze diagnostika; report muze obsahovat identifikacni udaje o pocitaci." "msinfo32.exe"
+goto menu_hidden
+:hidden_mrt
+call :open_windows_tool "Nastroj pro odebrani skodliveho softwaru" "Otevre vestaveny Microsoft Windows Malicious Software Removal Tool." "Pokud nastroj najde skodlivy software, muze jej odstranit; rozsah skenu a nalezy potvrdi Windows." "mrt.exe"
+goto menu_hidden
+:hidden_dccw
+call :open_windows_tool "Kalibrace barev" "Otevre pruvodce nastavenim zobrazeni a barev monitoru." "Ulozena kalibrace zmeni vzhled barev pro aktualni uzivatelsky profil; lze ji znovu upravit." "dccw.exe"
+goto menu_hidden
+:hidden_ncpa
+call :open_windows_tool "Sitova pripojeni" "Zobrazi sitove adaptery a jejich nastaveni." "Pouhe otevreni nic nemeni. Vypnuti adapteru nebo zmena konfigurace muze odpojit pocitac od site." "ncpa.cpl"
+goto menu_hidden
 
 :: ========================================================
 ::  MODUL 08: RIZIKOVE ZASAHY DO JADRA (5s ZAMEK + SEKVENCE ASDF)
@@ -1372,13 +1475,51 @@ echo.
 choice /c ABCDEXZ /n /m ">> Zvol akci: "
 if errorlevel 7 goto main_menu
 if errorlevel 6 goto konec
-if errorlevel 5 (ipconfig /all > "%userprofile%\Desktop\sit_info.txt" & echo [*] Ulozeno na Plochu. & pause & goto menu_netscan)
-if errorlevel 4 (tasklist /v > "%userprofile%\Desktop\procesy.txt" & echo [*] Ulozeno na Plochu. & pause & goto menu_netscan)
+if errorlevel 5 goto netscan_export_config
+if errorlevel 4 goto netscan_export_processes
 if errorlevel 3 goto netscan_restorepoint
-if errorlevel 2 (route print -4 & pause & goto menu_netscan)
-if errorlevel 1 (arp -a & pause & goto menu_netscan)
+if errorlevel 2 goto netscan_routes
+if errorlevel 1 goto netscan_arp
+
+:netscan_arp
+call :open_windows_tool "ARP tabulka" "Zobrazi lokalni IP adresy a odpovidajici MAC adresy zarizeni." "Pouze cteni; vypis se tyka lokalni site."
+if errorlevel 1 goto menu_netscan
+arp -a
+pause & goto menu_netscan
+
+:netscan_routes
+call :open_windows_tool "Sitove trasy" "Zobrazi aktivni IPv4 sitove trasy." "Pouze cteni; sitovou konfiguraci tato volba nemeni."
+if errorlevel 1 goto menu_netscan
+route print -4
+pause & goto menu_netscan
+
+:netscan_export_processes
+call :open_windows_tool "Export bezicich procesu" "Ulozi seznam bezicich procesu a jejich podrobnosti na plochu." "Vytvori report, ktery muze obsahovat nazvy soukromych aplikaci a uzivatelske udaje."
+if errorlevel 1 goto menu_netscan
+tasklist /v > "%userprofile%\Desktop\procesy.txt"
+if errorlevel 1 (
+    echo [!] Export procesu se nepodaril.
+) else (
+    echo [*] Seznam procesu byl ulozen na plochu.
+)
+pause & goto menu_netscan
+
+:netscan_export_config
+call :open_windows_tool "Export sitove konfigurace" "Ulozi vypis adapteru, IP adres a DNS nastaveni na plochu." "Vytvori report se sitovymi udaji; pred sdilenim zkontrolujte obsah."
+if errorlevel 1 goto menu_netscan
+ipconfig /all > "%userprofile%\Desktop\sit_info.txt"
+if errorlevel 1 (
+    echo [!] Export sitove konfigurace se nepodaril.
+) else (
+    echo [*] Sitova konfigurace byla ulozena na plochu.
+)
+pause & goto menu_netscan
 
 :netscan_restorepoint
+if not defined PC_TOOLS_ELEVATED_CHILD (
+    call :open_windows_tool "Bod obnoveni Windows" "Pokusí se vytvorit bod obnoveni s popisem Titan Backup." "Zmeni data System Restore; Windows muze vytvoreni odmitnout, pokud je ochrana systemu vypnuta. Vyžaduje UAC."
+    if errorlevel 1 goto menu_netscan
+)
 call :require_admin netscan_restorepoint
 if errorlevel 1 goto menu_netscan
 powershell -NoProfile -Command "Checkpoint-Computer -Description 'Titan Backup' -RestorePointType 'MODIFY_SETTINGS'"
@@ -1410,18 +1551,28 @@ choice /c ABCDEXZ /n /m ">> Zvol akci: "
 if errorlevel 7 goto main_menu
 if errorlevel 6 goto konec
 if errorlevel 5 goto accounts_spooler
-if errorlevel 4 (taskkill /f /im explorer.exe >nul & start explorer.exe & goto menu_accounts_services)
+if errorlevel 4 goto accounts_explorer
 if errorlevel 3 goto accounts_admin_disable
 if errorlevel 2 goto accounts_admin_enable
 if errorlevel 1 goto accounts_admin_add
 
 :accounts_admin_add
+if not defined PC_TOOLS_ELEVATED_CHILD (
+    call :open_windows_tool "Novy lokalni spravce" "Vytvori lokalni uzivatelsky ucet a prida ho do skupiny Administrators." "Ucet ziska prava spravce; pouzijte silne heslo a jen duveryhodne jmeno. Vyžaduje UAC."
+    if errorlevel 1 goto menu_accounts_services
+)
 call :require_admin accounts_admin_add
 if errorlevel 1 goto menu_accounts_services
 cls
 set "novy_user="
-set /p novy_user=">> Zadej jmeno noveho uctu: "
+set /p novy_user=">> Zadej jmeno uctu (1-20 znaku; pismena, cisla, mezera, tecka, _ nebo -): "
 if not defined novy_user (
+    pause
+    goto menu_accounts_services
+)
+powershell.exe -NoProfile -Command "if ($env:novy_user -cmatch '^[A-Za-z0-9][A-Za-z0-9._ -]{0,19}$') { exit 0 } else { exit 1 }"
+if errorlevel 1 (
+    echo [!] Neplatne jmeno. Zacnete pismenem nebo cislem a pouzijte pouze povolene znaky.
     pause
     goto menu_accounts_services
 )
@@ -1440,18 +1591,30 @@ if errorlevel 1 (
 pause & goto menu_accounts_services
 
 :accounts_admin_enable
+if not defined PC_TOOLS_ELEVATED_CHILD (
+    call :open_windows_tool "Povolit ucet Administrator" "Aktivuje vestaveny ucet Administrator ve Windows." "Zpristupni ucet s vysokymi opravnenimi. Povolujte jej jen docasne a zabezpecte heslem. Vyžaduje UAC."
+    if errorlevel 1 goto menu_accounts_services
+)
 call :require_admin accounts_admin_enable
 if errorlevel 1 goto menu_accounts_services
 net user Administrator /active:yes
 pause & goto menu_accounts_services
 
 :accounts_admin_disable
+if not defined PC_TOOLS_ELEVATED_CHILD (
+    call :open_windows_tool "Zakazat ucet Administrator" "Deaktivuje vestaveny ucet Administrator." "Ucet se nebude moci prihlasit. Nezakazujte ho, pokud je to vas jediny pristupny spravcovsky ucet. Vyžaduje UAC."
+    if errorlevel 1 goto menu_accounts_services
+)
 call :require_admin accounts_admin_disable
 if errorlevel 1 goto menu_accounts_services
 net user Administrator /active:no
 pause & goto menu_accounts_services
 
 :accounts_spooler
+if not defined PC_TOOLS_ELEVATED_CHILD (
+    call :open_windows_tool "Restart tiskove sluzby" "Restartuje sluzbu Spooler pro reseni potizi s tiskem." "Tiskove ulohy mohou byt preruseny. Vyžaduje UAC."
+    if errorlevel 1 goto menu_accounts_services
+)
 call :require_admin accounts_spooler
 if errorlevel 1 goto menu_accounts_services
 powershell -NoProfile -Command "try { Restart-Service -Name Spooler -Force -ErrorAction Stop; exit 0 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }"
@@ -1461,6 +1624,14 @@ if errorlevel 1 (
     echo [*] Spooler byl restartovan.
 )
 pause & goto menu_accounts_services
+
+:accounts_explorer
+call :open_windows_tool "Restart Průzkumníka Windows" "Ukonci a znovu spusti proces Explorer." "Pracovni plocha a hlavni panel na chvili zmizi; bezne otevrene soubory zustanou zachovany."
+if errorlevel 1 goto menu_accounts_services
+taskkill /f /im explorer.exe >nul 2>&1
+start explorer.exe
+if errorlevel 1 echo [!] Průzkumníka se nepodarilo znovu spustit.
+goto menu_accounts_services
 
 :require_admin
 powershell.exe -NoProfile -Command "$id=[Security.Principal.WindowsIdentity]::GetCurrent(); $p=New-Object Security.Principal.WindowsPrincipal($id); if($p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){exit 0}; exit 1"
@@ -1487,6 +1658,29 @@ if not "%PC_TOOLS_ADMIN_RESULT%"=="0" (
 )
 set "PC_TOOLS_ADMIN_RESULT="
 exit /b 2
+
+:open_windows_tool
+cls
+color 0b
+echo.
+echo   =======================================================================================================================
+echo    TITAN QUANTUM MAINFRAME  //  PREHLED AKCE
+echo   =======================================================================================================================
+echo.
+echo    NASTROJ : %~1
+echo    FUNKCE  : %~2
+echo    DOPAD   : %~3
+echo.
+echo   =======================================================================================================================
+echo    [C] Pokracovat k provedeni / otevreni     [B] Zpet do aktualni nabidky
+echo   =======================================================================================================================
+choice /c CB /n /m ">> Potvrdte dalsi krok: "
+if errorlevel 2 exit /b 1
+if not "%~4"=="" (
+    start "" "%~4"
+    if errorlevel 1 echo [!] Nastroj se nepodarilo spustit. Zkontrolujte, zda je ve Windows dostupny.
+)
+exit /b 0
 
 :: ========================================================
 ::  ANIMOVANE UKONCENI A ODPOJENI MAINFRAME (BEZ MELODIE)

@@ -5,7 +5,7 @@ $logDir = Join-Path $stateDir 'Logs'
 $backupRoot = Join-Path $stateDir 'Backups'
 $stagingRoot = Join-Path $stateDir 'Staging'
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PC Tools'
-$packageVersion = '1.4'
+$packageVersion = '1.5.0'
 $sourceFiles = @('PC_Tools.bat','PC_Tools_Installer.ps1','PC_Tools_Uninstaller.ps1','PC_Tools_Installer.bat','PC_Tools.ico')
 $script:logFile = Join-Path $logDir 'Installer.log'
 
@@ -260,6 +260,110 @@ function Install-OrRepair {
     }
 }
 
+function Install-LatestRelease {
+    Show-Header
+    Write-Host '  Online aktualizace z verejneho GitHub Releases' -ForegroundColor Yellow
+    Write-Host '  Stahuje se pouze verzovany ZIP a jeho SHA-256 soubor; bez tokenu.' -ForegroundColor Gray
+    Write-Host '  Pred nasazenim se overi kontrolni soucet i verze balicku.' -ForegroundColor Gray
+    Write-Host '  Pri nedostupnem vydani lze pouzit [1] a rucne vybrat ZIP zdrojoveho balicku.' -ForegroundColor Gray
+    Write-Host ''
+    if ((Read-Host '  Vyhledat a stahnout posledni vydanou verzi? [A/n]') -match '^(n|ne)$') {
+        Write-Host '  Operace zrusena; instalace nebyla zmenena.' -ForegroundColor Yellow
+        return
+    }
+
+    $downloadDir = Join-Path $stagingRoot ('release-' + [guid]::NewGuid().ToString('N'))
+    $packageDir = Join-Path $downloadDir 'package'
+    $previousProtocol = [Net.ServicePointManager]::SecurityProtocol
+    $previousProgress = $ProgressPreference
+    try {
+        New-Item -ItemType Directory -Path $stagingRoot -Force | Out-Null
+        New-Item -ItemType Directory -Path $downloadDir -Force | Out-Null
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $ProgressPreference = 'SilentlyContinue'
+        $headers = @{ 'User-Agent' = 'PC-Tools-Updater'; 'Accept' = 'application/vnd.github+json' }
+        try {
+            $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/matyaskiss1258/PC_Tools/releases/latest' -Headers $headers -Method Get -ErrorAction Stop
+        } catch {
+            $statusCode = $null
+            if ($_.Exception.Response) { $statusCode = [int]$_.Exception.Response.StatusCode }
+            if ($statusCode -eq 404) {
+                throw 'Zatim neni publikovana zadna verze GitHub Releases. Pouzijte [1] a rucne vyberte kompletni ZIP zdrojoveho balicku.'
+            }
+            throw "Nepodarilo se nacist verejne vydani z GitHubu: $($_.Exception.Message)"
+        }
+
+        $tag = [string]$release.tag_name
+        $tagMatch = [regex]::Match($tag, '^v?(?<version>\d+\.\d+(?:\.\d+){0,2})$')
+        if (-not $tagMatch.Success) { throw "Vydani ma nepodporovane oznaceni verze: $tag" }
+        $version = $tagMatch.Groups['version'].Value
+        $zipName = 'PC_Tools-{0}.zip' -f $version
+        $checksumName = $zipName + '.sha256'
+        $assetNames = @($release.assets | ForEach-Object { [string]$_.name })
+        if ($assetNames -notcontains $zipName -or $assetNames -notcontains $checksumName) {
+            throw "Vydani $tag nema oba ocekavane soubory ($zipName a $checksumName). Pouzijte [1] pro rucni instalaci."
+        }
+
+        $releaseBase = 'https://github.com/matyaskiss1258/PC_Tools/releases/download/{0}' -f [Uri]::EscapeDataString($tag)
+        $zipPath = Join-Path $downloadDir $zipName
+        $checksumPath = Join-Path $downloadDir $checksumName
+        Invoke-WebRequest -Uri ($releaseBase + '/' + [Uri]::EscapeDataString($zipName)) -Headers @{ 'User-Agent' = 'PC-Tools-Updater' } -OutFile $zipPath -UseBasicParsing -ErrorAction Stop
+        Invoke-WebRequest -Uri ($releaseBase + '/' + [Uri]::EscapeDataString($checksumName)) -Headers @{ 'User-Agent' = 'PC-Tools-Updater' } -OutFile $checksumPath -UseBasicParsing -ErrorAction Stop
+
+        $checksumText = Get-Content -LiteralPath $checksumPath -Raw -ErrorAction Stop
+        $checksumPattern = '^\s*([A-Fa-f0-9]{64})\s+\*?' + [regex]::Escape($zipName) + '\s*$'
+        $checksumMatch = [regex]::Match($checksumText.Trim(), $checksumPattern)
+        if (-not $checksumMatch.Success) { throw "Soubor $checksumName nema platny SHA-256 zaznam pro balicek." }
+        $expectedHash = $checksumMatch.Groups[1].Value.ToUpperInvariant()
+        $actualHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256 -ErrorAction Stop).Hash
+        if ($actualHash -ne $expectedHash) { throw 'Kontrolni soucet SHA-256 nesouhlasi; balicek nebyl nainstalovan.' }
+
+        Expand-Archive -LiteralPath $zipPath -DestinationPath $packageDir -Force -ErrorAction Stop
+        $missing = Get-MissingSourceFiles $packageDir
+        if ($missing.Count -gt 0) { throw "Vydany ZIP je nekompletni. Chybi: $($missing -join ', ')" }
+        $packageVersion = Get-PackageVersion $packageDir
+        if ($packageVersion -ne $version) { throw "Verze v balicku ($packageVersion) neodpovida tagu vydani ($version)." }
+
+        $installedVersion = Get-InstalledVersion
+        if ($installedVersion -eq $packageVersion) {
+            Write-Host "  Verze $packageVersion je jiz nainstalovana." -ForegroundColor Green
+            return
+        }
+        $installedVersionNumber = $null
+        $packageVersionNumber = $null
+        if ([version]::TryParse([string]$installedVersion, [ref]$installedVersionNumber) -and
+            [version]::TryParse([string]$packageVersion, [ref]$packageVersionNumber) -and
+            $installedVersionNumber -gt $packageVersionNumber) {
+            throw "Nainstalovana verze $installedVersion je novejsi nez vydani $packageVersion; downgrade byl zablokovan."
+        }
+        Write-Host "  Pripravena verze $packageVersion; kontrola SHA-256 byla uspesna." -ForegroundColor Cyan
+        if ((Read-Host '  Nainstalovat tuto verzi? [A/n]') -match '^(n|ne)$') {
+            Write-Host '  Operace zrusena; instalace nebyla zmenena.' -ForegroundColor Yellow
+            return
+        }
+        $desktopChoice = Read-Host '  Vytvorit nebo obnovit zastupce aplikace na plose? [A/n]'
+        $createDesktopShortcut = $desktopChoice -notmatch '^(n|ne)$'
+        $backupDir = Deploy-Package $packageDir $packageVersion
+        Create-Shortcuts $createDesktopShortcut
+        Register-Installation $packageVersion
+        Write-Log "Downloaded and installed verified public release $tag"
+        Show-Header
+        Write-Host '  [OK] OVERENA ONLINE AKTUALIZACE DOKONCENA' -ForegroundColor Green
+        Write-Host "  Verze    : $packageVersion" -ForegroundColor White
+        Write-Host "  SHA-256  : $actualHash" -ForegroundColor Gray
+        Write-Host "  Umisteni : $installDir" -ForegroundColor White
+        if ($backupDir) { Write-Host "  Zaloha   : $backupDir" -ForegroundColor Yellow }
+        Write-Host "  Protokol : $script:logFile" -ForegroundColor Gray
+    } finally {
+        [Net.ServicePointManager]::SecurityProtocol = $previousProtocol
+        $ProgressPreference = $previousProgress
+        if (Test-Path -LiteralPath $downloadDir -PathType Container) {
+            try { Remove-Item -LiteralPath $downloadDir -Recurse -Force -ErrorAction Stop }
+            catch { Write-Log "WARNING: Release download cleanup failed for ${downloadDir}: $($_.Exception.Message)"; Write-Host "  [!] Docasny stazeny balicek zustal ve slozce: $downloadDir" -ForegroundColor Yellow }
+        }
+    }
+}
+
 function Show-InstallStatus {
     Show-Header
     $app = Join-Path $installDir 'PC_Tools.bat'
@@ -327,6 +431,7 @@ try {
         Write-Host '  [1] Instalovat / aktualizovat / opravit z balicku'
         Write-Host '  [2] Obnovit predchozi verzi ze zalohy'
         Write-Host '  [3] Zkontrolovat stav a dostupne zalohy'
+        Write-Host '  [4] Stahnout a overit posledni verzi z GitHub Releases'
         Write-Host '  [X] Ukoncit'
         Write-Host ''
         $choice = Read-Host '  Vyberte moznost'
@@ -335,6 +440,7 @@ try {
                 '1' { Install-OrRepair }
                 '2' { Restore-Backup }
                 '3' { Show-InstallStatus }
+                '4' { Install-LatestRelease }
                 'X' { break }
                 default { Write-Host '  Neplatna volba.' -ForegroundColor Red; Start-Sleep -Seconds 1 }
             }

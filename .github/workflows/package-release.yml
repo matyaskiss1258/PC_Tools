@@ -1,0 +1,57 @@
+name: Package release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    if: startsWith(github.event.release.tag_name, 'v')
+    runs-on: windows-latest
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Build and attach verified install package
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $installer = Get-Content -LiteralPath 'PC_Tools_Installer.ps1' -Raw
+          $versionMatch = [regex]::Match($installer, "(?m)^\s*`$packageVersion\s*=\s*'([^']+)'")
+          if (-not $versionMatch.Success) { throw 'Could not read packageVersion from installer.' }
+          $version = $versionMatch.Groups[1].Value
+          if ($tag -cne "v$version") { throw "Release tag $tag does not match package version $version." }
+
+          $files = @(
+            'PC_Tools.bat',
+            'PC_Tools_Installer.bat',
+            'PC_Tools_Installer.ps1',
+            'PC_Tools_Uninstaller.ps1',
+            'PC_Tools.ico',
+            'README.md'
+          )
+          foreach ($file in $files) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Package file is missing: $file" }
+          }
+
+          $zipName = "PC_Tools-$version.zip"
+          $zipPath = Join-Path $env:RUNNER_TEMP $zipName
+          $checksumPath = "$zipPath.sha256"
+          $latestName = 'PC_Tools-latest.zip'
+          $latestPath = Join-Path $env:RUNNER_TEMP $latestName
+          $latestChecksumPath = "$latestPath.sha256"
+          Compress-Archive -Path $files -DestinationPath $zipPath -CompressionLevel Optimal -Force
+          $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText($checksumPath, "$hash  $zipName`n", [Text.Encoding]::ASCII)
+          Copy-Item -LiteralPath $zipPath -Destination $latestPath -Force
+          [IO.File]::WriteAllText($latestChecksumPath, "$hash  $latestName`n", [Text.Encoding]::ASCII)
+          gh release upload $tag $zipPath $checksumPath $latestPath $latestChecksumPath --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Could not upload package assets to release $tag." }

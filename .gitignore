@@ -1,0 +1,9 @@
+# Shortcuts contain machine-specific absolute paths.
+*.lnk
+
+# Local runtime and update data.
+Logs/
+Backups/
+Staging/
+*.log
+*.bak

@@ -3,29 +3,36 @@ name: Package release
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: Release tag to package
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   package:
-    if: startsWith(github.event.release.tag_name, 'v')
+    if: startsWith(inputs.tag_name || github.event.release.tag_name, 'v')
     runs-on: windows-latest
     steps:
       - name: Check out release source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ inputs.tag_name || github.event.release.tag_name }}
 
       - name: Build and attach verified install package
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag_name || github.event.release.tag_name }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $tag = $env:GITHUB_REF_NAME
+          $tag = $env:RELEASE_TAG
           $installer = Get-Content -LiteralPath 'PC_Tools_Installer.ps1' -Raw
-          $versionMatch = [regex]::Match($installer, "(?m)^\s*`$packageVersion\s*=\s*'([^']+)'")
+          $versionMatch = [regex]::Match($installer, '(?m)^\s*\$packageVersion\s*=\s*''([^'']+)''')
           if (-not $versionMatch.Success) { throw 'Could not read packageVersion from installer.' }
           $version = $versionMatch.Groups[1].Value
           if ($tag -cne "v$version") { throw "Release tag $tag does not match package version $version." }
